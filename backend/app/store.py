@@ -26,6 +26,13 @@ class Store:
                     for name, rows in SEED_ROWS.items()
                 ],
             )
+            # 空种子模块（如运行期才产生回执的复航/派巡台账）也要有行，
+            # 否则后续 UPDATE 会命中零行导致记录丢失。
+            for name in SEED_ROWS:
+                db.execute(
+                    "INSERT OR IGNORE INTO modules(name, records) VALUES (?, '[]')",
+                    (name,),
+                )
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
@@ -44,6 +51,47 @@ class Store:
                 )
             finally:
                 self.active.reset(token)
+
+    @contextmanager
+    def edit_many(self, modules):
+        """一个事务内同时读写多个模块的 JSON 台账，供复航编排跨模块落库。
+
+         yield ``(db, snapshots)``：snapshots[name] 是该模块的记录列表，
+        业务代码直接在列表上增改；退出时统一序列化写回。
+        """
+        names = list(dict.fromkeys(modules))
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            snapshots = {name: self.read(db, name) for name in names}
+            token = self.active.set((db, names[0], snapshots[names[0]]))
+            try:
+                yield db, snapshots
+                for name, records in snapshots.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(records, ensure_ascii=False), name),
+                    )
+            finally:
+                self.active.reset(token)
+
+    def active_connection(self):
+        """返回当前 edit/edit_many 事务持有的连接（不在事务中时为 None）。"""
+        active = self.active.get()
+        return active[0] if active else None
+
+    @staticmethod
+    def read_module(db, module):
+        row = db.execute(
+            "SELECT records FROM modules WHERE name=?", (module,)
+        ).fetchone()
+        return json.loads(row[0]) if row else []
+
+    @staticmethod
+    def write_module(db, module, records):
+        db.execute(
+            "UPDATE modules SET records=? WHERE name=?",
+            (json.dumps(records, ensure_ascii=False), module),
+        )
 
     @staticmethod
     def read(db, module):

@@ -29,3 +29,5 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 场景化动作的结构化参数（如 as_of、mode、segments）；通用模块动作可留空。
+    values: dict[str, Any] = Field(default_factory=dict)

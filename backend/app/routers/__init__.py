@@ -1,6 +1,4 @@
-"""业务路由汇总：所有模块共用一套资源路由，由领域服务完成分派。"""
-from __future__ import annotations
+"""业务路由汇总：场景调度路由先于通用资源路由注册，避免动态路径吞掉专用接口。"""
+from app.routers import reopening, resource
 
-from app.routers import resource
-
-ROUTERS = [resource]
+ROUTERS = [reopening, resource]
